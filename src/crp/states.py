@@ -1,0 +1,70 @@
+"""Review state machine (design doc §5).
+
+Invariant 2: every transition is a conditional UPDATE guarded by expected
+status (and lease owner for active states). Zero rows updated == lost the
+race == abandon silently. build_transition() returns (sql, params) so the
+guard logic is unit-testable without a database.
+"""
+from enum import StrEnum
+
+
+class ReviewStatus(StrEnum):
+    RECEIVED = "received"
+    QUEUED = "queued"
+    CLAIMED = "claimed"
+    REVIEWING = "reviewing"
+    CONSOLIDATING = "consolidating"
+    PERSISTING = "persisting"
+    POSTING = "posting"
+    COMPLETED = "completed"
+    SUPERSEDED = "superseded"
+    CANCELLED = "cancelled"
+    FAILED = "failed"
+
+
+ACTIVE = {ReviewStatus.CLAIMED, ReviewStatus.REVIEWING, ReviewStatus.CONSOLIDATING,
+          ReviewStatus.PERSISTING, ReviewStatus.POSTING}
+TERMINAL = {ReviewStatus.COMPLETED, ReviewStatus.SUPERSEDED,
+            ReviewStatus.CANCELLED, ReviewStatus.FAILED}
+
+_FORWARD = {
+    ReviewStatus.RECEIVED: {ReviewStatus.QUEUED},
+    ReviewStatus.QUEUED: {ReviewStatus.CLAIMED},
+    ReviewStatus.CLAIMED: {ReviewStatus.REVIEWING},
+    ReviewStatus.REVIEWING: {ReviewStatus.CONSOLIDATING},
+    ReviewStatus.CONSOLIDATING: {ReviewStatus.PERSISTING},
+    ReviewStatus.PERSISTING: {ReviewStatus.POSTING},
+    ReviewStatus.POSTING: {ReviewStatus.COMPLETED},
+}
+
+
+def allowed(cur: ReviewStatus, nxt: ReviewStatus) -> bool:
+    if nxt in (ReviewStatus.SUPERSEDED, ReviewStatus.CANCELLED, ReviewStatus.FAILED):
+        return cur not in TERMINAL          # interrupts allowed from any non-terminal
+    if nxt == ReviewStatus.QUEUED and cur in ACTIVE:
+        return True                          # reaper requeue
+    return nxt in _FORWARD.get(cur, set())
+
+
+def build_transition(mr_id: str, commit: str, expect: ReviewStatus,
+                     to: ReviewStatus, lease_owner: str | None = None,
+                     lease_seconds: int | None = None):
+    """Conditional-update SQL for a single transition."""
+    if not allowed(expect, to):
+        raise ValueError(f"illegal transition {expect} -> {to}")
+    sets = ["status = %s", "updated_at = now()"]
+    params: list = [to.value]
+    if lease_seconds is not None:
+        sets.append("lease_owner = %s")
+        sets.append("lease_expires = now() + make_interval(secs => %s)")
+        params += [lease_owner, lease_seconds]
+    if to in TERMINAL or to == ReviewStatus.QUEUED:
+        sets.append("lease_owner = NULL")
+        sets.append("lease_expires = NULL")
+    where = ["mr_id = %s", "commit_hash = %s", "status = %s"]
+    params += [mr_id, commit, expect.value]
+    if expect in ACTIVE and lease_owner is not None:
+        where.append("lease_owner = %s")
+        params.append(lease_owner)
+    sql = f"UPDATE mr_reviews SET {', '.join(sets)} WHERE {' AND '.join(where)}"
+    return sql, params
