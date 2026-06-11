@@ -1,0 +1,24 @@
+"""Central settings. Every service reads only what it owns; provider keys
+exist ONLY in the gateway process (governance: design doc §7)."""
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="CRP_", env_file=".env",
+                                      extra="ignore")
+
+    database_url: str = "postgresql://crp:crp@localhost:5432/crp"
+    blobstore_path: str = "./blobstore"          # Drop 1 local FS; S3 in Drop 3
+    github_webhook_secret: str = "dev-secret"
+    github_api_base: str = "http://localhost:8090"  # mock in dev
+    gateway_url: str = "http://localhost:8002"
+    debounce_seconds: int = 20
+    lease_seconds: int = 180
+    max_attempts: int = 3
+    review_deadline_seconds: int = 110
+    subagent_timeout_seconds: int = 45
+    hard_reap_seconds: int = 600
+    line_comment_cap: int = 15
+
+
+settings = Settings()
