@@ -1,0 +1,15 @@
+# Drop 1: only Postgres is real infra. Services run as local processes (make targets).
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: crp
+      POSTGRES_PASSWORD: crp
+      POSTGRES_DB: crp
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crp"]
+      interval: 5s
+volumes:
+  pgdata:
