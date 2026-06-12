@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     subagent_timeout_seconds: int = 45
     hard_reap_seconds: int = 600
     line_comment_cap: int = 15
+    skill_max_bytes: int = 8192                  # user-skill size cap (§3.6)
 
 
 settings = Settings()

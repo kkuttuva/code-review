@@ -5,6 +5,8 @@ db-up:            ## start local Postgres
 	docker compose up -d postgres
 migrate:          ## apply SQL migrations
 	$(PY) -m crp.migrate
+seed-skills:      ## register global seed skills (security, general)
+	$(PY) -m crp.skills
 test:
 	$(PY) -m pytest -q
 run-subscription: ## :8001 webhook + direct API
