@@ -10,16 +10,54 @@ import logging
 import os
 import threading
 from collections import defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
 
-_LOG_FORMAT = ("%(asctime)s level=%(levelname)s logger=%(name)s %(message)s")
+# Every log line carries the trace key (mr_id + short sha) of the MR currently
+# being processed, so one MR is greppable across every module of a service.
+_LOG_FORMAT = ("%(asctime)s level=%(levelname)s logger=%(name)s "
+               "mr=%(mr)s sha=%(sha)s %(message)s")
+
+_mr: ContextVar[str] = ContextVar("crp_mr", default="-")
+_sha: ContextVar[str] = ContextVar("crp_sha", default="-")
+
+
+class _TraceFilter(logging.Filter):
+    """Injects the bound trace context onto every record (so the formatter's
+    mr=/sha= fields are always present, even for logs from core modules that
+    know nothing about MRs)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.mr = _mr.get()
+        record.sha = _sha.get()
+        return True
+
+
+_TRACE_FILTER = _TraceFilter()
+
+
+@contextmanager
+def trace(mr_id: str | None = None, commit_hash: str | None = None):
+    """Bind mr_id/commit_hash for the duration of the block — every log emitted
+    on this thread/task inherits them. Reset on exit (nesting-safe)."""
+    mt = _mr.set(mr_id or "-")
+    st = _sha.set((commit_hash or "-")[:8])
+    try:
+        yield
+    finally:
+        _mr.reset(mt)
+        _sha.reset(st)
 
 
 def setup_logging(level: str | None = None) -> None:
-    """Configure root logging once. Idempotent (basicConfig no-ops if already
-    configured). Level from arg, else CRP_LOG_LEVEL, else INFO."""
+    """Configure root logging once and attach the trace filter to every root
+    handler. Idempotent. Level from arg, else CRP_LOG_LEVEL, else INFO."""
     logging.basicConfig(
         level=level or os.environ.get("CRP_LOG_LEVEL", "INFO"),
         format=_LOG_FORMAT)
+    for handler in logging.getLogger().handlers:
+        if _TRACE_FILTER not in handler.filters:
+            handler.addFilter(_TRACE_FILTER)
 
 
 # ---- metrics ------------------------------------------------------------

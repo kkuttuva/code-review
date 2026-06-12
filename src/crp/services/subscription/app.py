@@ -36,7 +36,7 @@ def register_mr(sub: MRSubmission) -> dict:
     """One transaction: upsert (idempotent on (mr_id, commit)), supersede
     older in-flight versions, enqueue with debounce. Duplicate webhook
     deliveries are no-ops by construction."""
-    with tx() as cur:
+    with obs.trace(sub.mr_id, sub.commit_hash), tx() as cur:
         # Supersede every non-terminal review of an OLDER version of this MR.
         cur.execute(
             """UPDATE mr_reviews
@@ -65,12 +65,12 @@ def register_mr(sub: MRSubmission) -> dict:
                     payload={"mr_id": sub.mr_id, "commit_hash": sub.commit_hash,
                              "repo_id": sub.repo_id},
                     delay_seconds=settings.debounce_seconds)
-    if inserted:
-        obs.incr("mrs_registered")
-    obs.incr("mrs_superseded", superseded)
-    log.info("registered mr=%s sha=%s new=%s superseded=%d",
-             sub.mr_id, sub.commit_hash[:8], inserted, superseded)
-    return {"registered": inserted, "superseded_versions": superseded}
+        if inserted:
+            obs.incr("mrs_registered")
+        obs.incr("mrs_superseded", superseded)
+        log.info("registered mr=%s sha=%s new=%s superseded=%d",
+                 sub.mr_id, sub.commit_hash[:8], inserted, superseded)
+        return {"registered": inserted, "superseded_versions": superseded}
 
 
 def cancel_mr(mr_id: str) -> int:

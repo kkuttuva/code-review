@@ -59,7 +59,7 @@ class FakeGateway:
                             findings=[_finding()])
 
     async def judge(self, *, findings, coverage, repo_id, model_hint="judge",
-                    timeout):
+                    mr_id="-", commit_hash="-", timeout):
         return ReviewResult(source_agent="judge", completed=all(coverage.values()),
                             findings=[_finding(severity="critical",
                                                issue_class="merged")])

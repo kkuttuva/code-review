@@ -77,13 +77,14 @@ def reap_once() -> dict:
             f"ORDER BY lease_expires LIMIT {_BATCH} FOR UPDATE SKIP LOCKED",
             _ACTIVE)
         for row in cur.fetchall():
-            new_attempts = row["attempts"] + 1
-            if new_attempts >= settings.max_attempts:
-                _to_dlq(cur, row, "max_attempts")
-                dlq += 1
-            else:
-                _requeue(cur, row, new_attempts)
-                requeued += 1
+            with obs.trace(row["mr_id"], row["commit_hash"]):
+                new_attempts = row["attempts"] + 1
+                if new_attempts >= settings.max_attempts:
+                    _to_dlq(cur, row, "max_attempts")
+                    dlq += 1
+                else:
+                    _requeue(cur, row, new_attempts)
+                    requeued += 1
 
     # Pass 2: hard reap — non-terminal rows stuck past the hard cap, any lease.
     with tx() as cur:
@@ -95,8 +96,9 @@ def reap_once() -> dict:
             f"ORDER BY updated_at LIMIT {_BATCH} FOR UPDATE SKIP LOCKED",
             [*_TERMINAL, settings.hard_reap_seconds])
         for row in cur.fetchall():
-            _to_dlq(cur, row, "hard_reap")
-            hard += 1
+            with obs.trace(row["mr_id"], row["commit_hash"]):
+                _to_dlq(cur, row, "hard_reap")
+                hard += 1
 
     obs.incr("reaper_requeued", requeued)
     obs.incr("reaper_dlq", dlq)

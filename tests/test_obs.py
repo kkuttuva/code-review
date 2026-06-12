@@ -30,6 +30,26 @@ def test_setup_logging_idempotent():
     assert logging.getLogger().handlers
 
 
+def test_trace_injects_mr_and_short_sha_then_resets():
+    rec = logging.LogRecord("crp.x", logging.INFO, __file__, 1, "hi", None, None)
+    with obs.trace("org/repo#9", "deadbeefcafe"):
+        obs._TRACE_FILTER.filter(rec)
+        assert rec.mr == "org/repo#9" and rec.sha == "deadbeef"   # sha shortened
+    after = logging.LogRecord("crp.x", logging.INFO, __file__, 1, "hi", None, None)
+    obs._TRACE_FILTER.filter(after)
+    assert after.mr == "-" and after.sha == "-"                   # reset on exit
+
+
+def test_trace_nesting_restores_outer():
+    rec = logging.LogRecord("crp.x", logging.INFO, __file__, 1, "hi", None, None)
+    with obs.trace("outer#1", "aaaa"):
+        with obs.trace("inner#2", "bbbb"):
+            pass
+        obs._TRACE_FILTER.filter(rec)
+        assert rec.mr == "outer#1"                                # inner reset
+
+
+
 def test_gateway_metrics_endpoint_exposes_counters():
     from crp.services.gateway.app import app
     obs.reset()

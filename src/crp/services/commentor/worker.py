@@ -192,15 +192,16 @@ def run_once(worker: str, *, github=None, blobs=None) -> bool:
     msg = claim(TOPIC, worker)
     if msg is None:
         return False
-    try:
-        _process(worker, msg, github, blobs)
-        ack(msg["id"])
-    except _Superseded:
-        ack(msg["id"])
-    except Exception:
-        log.exception("commenting failed mr=%s; nacking",
-                      msg["payload"].get("mr_id"))
-        nack(msg["id"])
+    p = msg["payload"]
+    with obs.trace(p.get("mr_id"), p.get("commit_hash")):
+        try:
+            _process(worker, msg, github, blobs)
+            ack(msg["id"])
+        except _Superseded:
+            ack(msg["id"])
+        except Exception:
+            log.exception("commenting failed; nacking")
+            nack(msg["id"])
     return True
 
 

@@ -16,6 +16,8 @@ class ReviewContext:
     repo_id: str
     raw_diff: str
     files: list[FileDiff]
+    mr_id: str = "-"
+    commit_hash: str = "-"
 
     @property
     def file_tree(self) -> list[str]:
@@ -26,18 +28,23 @@ class ReviewContext:
         return {f.language for f in self.files}
 
     def to_payload(self) -> dict:
-        """JSON-safe context for the gateway (untrusted downstream; never log)."""
+        """JSON-safe context for the gateway (untrusted downstream; never log).
+        mr_id/commit_hash are carried for cross-process trace logging only."""
         return {
             "repo_id": self.repo_id,
+            "mr_id": self.mr_id,
+            "commit_hash": self.commit_hash,
             "diff": self.raw_diff,
             "files": [{"path": f.path, "language": f.language,
                        "lines": sorted(f.right_lines)} for f in self.files],
         }
 
 
-def build_context(diff_text: str, repo_id: str) -> ReviewContext:
+def build_context(diff_text: str, repo_id: str, mr_id: str = "-",
+                  commit_hash: str = "-") -> ReviewContext:
     return ReviewContext(repo_id=repo_id, raw_diff=diff_text,
-                         files=parse_diff(diff_text))
+                         files=parse_diff(diff_text), mr_id=mr_id,
+                         commit_hash=commit_hash)
 
 
 def filter_to_hunks(findings: list[Finding], ctx: ReviewContext) -> list[Finding]:

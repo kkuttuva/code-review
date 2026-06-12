@@ -142,7 +142,7 @@ def _process(worker: str, msg: dict, gateway, skills_provider, github,
     _must_transition(mr_id, sha, S.CLAIMED, S.REVIEWING, worker)
 
     # 6. build context once; 7-8. fan out under deadline w/ heartbeat
-    ctx = build_context(diff, repo_id)
+    ctx = build_context(diff, repo_id, mr_id, sha)
     skills = skills_provider(repo_id)
     results = asyncio.run(
         _review(worker, mr_id, sha, gateway, skills, ctx, deadline_at))
@@ -207,11 +207,12 @@ def _consolidate(worker: str, mr_id: str, sha: str, repo_id: str, results,
             or row["lease_owner"] != worker):
         raise _Superseded()
 
-    consolidated = asyncio.run(_judge(gateway, deduped, coverage, repo_id, mr_id))
+    consolidated = asyncio.run(
+        _judge(gateway, deduped, coverage, repo_id, mr_id, sha))
     _persist_consolidated(worker, mr_id, sha, repo_id, consolidated, coverage)
 
 
-async def _judge(gateway, deduped, coverage, repo_id, mr_id):
+async def _judge(gateway, deduped, coverage, repo_id, mr_id, commit_hash):
     """One judge call; on failure fall back to the mechanical-dedup set so a
     flaky judge never drops a whole review (coverage degrades, doesn't crash)."""
     if not deduped:
@@ -221,7 +222,8 @@ async def _judge(gateway, deduped, coverage, repo_id, mr_id):
     try:
         res = await asyncio.wait_for(
             gateway.judge(findings=payload, coverage=coverage, repo_id=repo_id,
-                          timeout=timeout), timeout=timeout)
+                          mr_id=mr_id, commit_hash=commit_hash, timeout=timeout),
+            timeout=timeout)
         return res.findings
     except Exception as e:
         log.warning("judge failed mr=%s (%s); using mechanical dedup",
@@ -268,15 +270,16 @@ def run_once(worker: str, *, gateway=None, skills_provider=db_skills_provider,
     msg = claim(TOPIC, worker)
     if msg is None:
         return False
-    try:
-        _process(worker, msg, gateway, skills_provider, github, blobs)
-        ack(msg["id"])
-    except _Superseded:
-        ack(msg["id"])                           # nothing to do; drop cleanly
-    except Exception:
-        log.exception("review failed mr=%s; nacking for retry",
-                      msg["payload"].get("mr_id"))
-        nack(msg["id"])
+    p = msg["payload"]
+    with obs.trace(p.get("mr_id"), p.get("commit_hash")):
+        try:
+            _process(worker, msg, gateway, skills_provider, github, blobs)
+            ack(msg["id"])
+        except _Superseded:
+            ack(msg["id"])                       # nothing to do; drop cleanly
+        except Exception:
+            log.exception("review failed; nacking for retry")
+            nack(msg["id"])
     return True
 
 
