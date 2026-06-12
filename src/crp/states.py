@@ -68,3 +68,20 @@ def build_transition(mr_id: str, commit: str, expect: ReviewStatus,
         params.append(lease_owner)
     sql = f"UPDATE mr_reviews SET {', '.join(sets)} WHERE {' AND '.join(where)}"
     return sql, params
+
+
+def build_lease_renewal(mr_id: str, commit: str, worker: str,
+                        lease_seconds: int):
+    """Heartbeat (invariant 3): extend the lease iff we still own it and the
+    review is still active. Same guard philosophy as build_transition — zero
+    rows means the lease was lost (reaper requeued us / superseded), so the
+    caller should stop. Pure SQL builder; unit-testable without a database."""
+    actives = sorted(s.value for s in ACTIVE)
+    placeholders = ", ".join(["%s"] * len(actives))
+    sql = ("UPDATE mr_reviews "
+           "SET lease_expires = now() + make_interval(secs => %s), "
+           "updated_at = now() "
+           "WHERE mr_id = %s AND commit_hash = %s AND lease_owner = %s "
+           f"AND status IN ({placeholders})")
+    params = [lease_seconds, mr_id, commit, worker, *actives]
+    return sql, params
