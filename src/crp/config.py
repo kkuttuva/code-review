@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     blobstore_path: str = "./blobstore"          # Drop 1 local FS; S3 in Drop 3
     github_webhook_secret: str = "dev-secret"
     github_api_base: str = "http://localhost:8090"  # mock in dev
+    github_app_id: str = "dev-app-id"               # GitHub App id
+    github_app_installation_id: str = "dev-installation-id"
+    github_app_private_key_path: str = "./secrets/github-app.pem"  # secret (§7)
     gateway_url: str = "http://localhost:8002"
     debounce_seconds: int = 20
     lease_seconds: int = 180

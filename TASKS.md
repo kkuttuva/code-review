@@ -16,7 +16,7 @@ arrive in Drop 3 behind the same `Queue` interface.
 - [x] T1  Core domain: models, state machine w/ conditional transitions, fingerprint, SQL migrations, unit tests
 - [x] T2  Outbox + Postgres queue (SKIP LOCKED) + relay loop, unit-tested SQL builders
 - [x] T3  MR Subscription service (FastAPI): HMAC verify, idempotent upsert, supersession, debounce; direct-API endpoint
-- [ ] T4  GitHub client: App auth (installation tokens), diff fetch (read-only), Reviews API post, marker-scan idempotency. Local mock server for dev.
+- [x] T4  GitHub client: App auth (installation tokens), diff fetch (read-only), Reviews API post, marker-scan idempotency. Local mock server for dev.
 - [ ] T5  Blob store abstraction: local-FS impl (Drop 1), S3 impl placeholder (Drop 3). Diff blobs keyed repo/mr/sha.
 - [ ] T6  Reviewer worker: claim w/ lease+heartbeat, context build (hunk parse), parallel subagent runner (asyncio), supersession checkpoints, deadline budget
 - [ ] T7  LLM gateway service: provider interface, Anthropic impl (structured output via tool use), model routing config, per-repo concurrency caps, retry-inside-deadline. Mock provider for dev. (Check current API docs at https://docs.claude.com/en/docs_site_map.md when implementing.)

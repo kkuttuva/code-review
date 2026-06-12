@@ -11,6 +11,8 @@ run-subscription: ## :8001 webhook + direct API
 	$(PY) -m uvicorn crp.services.subscription.app:app --port 8001 --reload
 run-gateway:      ## :8002 LLM gateway (T7)
 	$(PY) -m uvicorn crp.services.gateway.app:app --port 8002 --reload
+run-mock-github:  ## :8090 dev mock GitHub API
+	$(PY) -m uvicorn crp.services.mockgithub.app:app --port 8090
 run-reviewer:     ## reviewer worker loop (T6)
 	$(PY) -m crp.services.reviewer.worker
 run-commentor:    ## commentor worker loop (T10)
