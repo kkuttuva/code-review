@@ -24,7 +24,8 @@ class GatewayClient(Protocol):
                      timeout: float) -> ReviewResult: ...
 
     async def judge(self, *, findings: list[dict], coverage: dict, repo_id: str,
-                    model_hint: str = "judge", timeout: float) -> ReviewResult: ...
+                    model_hint: str = "judge", mr_id: str = "-",
+                    commit_hash: str = "-", timeout: float) -> ReviewResult: ...
 
 
 class HttpGatewayClient:
@@ -44,10 +45,11 @@ class HttpGatewayClient:
         return await self._post("/v1/review", payload, timeout)
 
     async def judge(self, *, findings: list[dict], coverage: dict, repo_id: str,
-                    model_hint: str = "judge",
-                    timeout: float) -> ReviewResult:
+                    model_hint: str = "judge", mr_id: str = "-",
+                    commit_hash: str = "-", timeout: float) -> ReviewResult:
         payload = {"findings": findings, "coverage": coverage,
-                   "repo_id": repo_id, "model_hint": model_hint}
+                   "repo_id": repo_id, "model_hint": model_hint,
+                   "mr_id": mr_id, "commit_hash": commit_hash}
         return await self._post("/v1/judge", payload, timeout)
 
     async def _post(self, path: str, payload: dict,

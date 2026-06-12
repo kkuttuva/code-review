@@ -54,38 +54,45 @@ class JudgeRequest(BaseModel):
     coverage: dict = {}
     repo_id: str = "_"
     model_hint: str = "judge"
+    mr_id: str = "-"
+    commit_hash: str = "-"
 
 
 @app.post("/v1/review")
 async def review(req: ReviewRequest) -> ReviewResult:
     obs.incr("gateway_review_calls")
     repo = req.context.get("repo_id", "_")
-    async with _sem(repo):
-        result = await app.state.provider.review(
-            skill_id=req.skill_id, skill_content=req.skill_content,
-            context=req.context, model=route(req.model_hint),
-            max_tokens=settings.gateway_max_tokens,
-            timeout=float(settings.gateway_provider_timeout))
-    log.info("review skill=%s repo=%s findings=%d tokens_in=%d",
-             req.skill_id, repo, len(result.findings), result.tokens_in)
-    return ReviewResult(source_agent=req.skill_id, findings=result.findings,
-                        completed=result.completed,
-                        tokens_in=result.tokens_in, tokens_out=result.tokens_out)
+    with obs.trace(req.context.get("mr_id"), req.context.get("commit_hash")):
+        async with _sem(repo):
+            result = await app.state.provider.review(
+                skill_id=req.skill_id, skill_content=req.skill_content,
+                context=req.context, model=route(req.model_hint),
+                max_tokens=settings.gateway_max_tokens,
+                timeout=float(settings.gateway_provider_timeout))
+        log.info("review skill=%s repo=%s findings=%d tokens_in=%d",
+                 req.skill_id, repo, len(result.findings), result.tokens_in)
+        return ReviewResult(source_agent=req.skill_id, findings=result.findings,
+                            completed=result.completed,
+                            tokens_in=result.tokens_in,
+                            tokens_out=result.tokens_out)
 
 
 @app.post("/v1/judge")
 async def judge(req: JudgeRequest) -> ReviewResult:
     obs.incr("gateway_judge_calls")
-    async with _sem(req.repo_id):
-        result = await app.state.provider.judge(
-            findings=req.findings, coverage=req.coverage,
-            model=route(req.model_hint), max_tokens=settings.gateway_max_tokens,
-            timeout=float(settings.gateway_provider_timeout))
-    log.info("judge repo=%s in=%d out=%d", req.repo_id, len(req.findings),
-             len(result.findings))
-    return ReviewResult(source_agent="judge", findings=result.findings,
-                        completed=result.completed,
-                        tokens_in=result.tokens_in, tokens_out=result.tokens_out)
+    with obs.trace(req.mr_id, req.commit_hash):
+        async with _sem(req.repo_id):
+            result = await app.state.provider.judge(
+                findings=req.findings, coverage=req.coverage,
+                model=route(req.model_hint),
+                max_tokens=settings.gateway_max_tokens,
+                timeout=float(settings.gateway_provider_timeout))
+        log.info("judge repo=%s in=%d out=%d", req.repo_id, len(req.findings),
+                 len(result.findings))
+        return ReviewResult(source_agent="judge", findings=result.findings,
+                            completed=result.completed,
+                            tokens_in=result.tokens_in,
+                            tokens_out=result.tokens_out)
 
 
 @app.get("/metrics")
