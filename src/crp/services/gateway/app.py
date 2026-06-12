@@ -47,6 +47,13 @@ class ReviewRequest(BaseModel):
     model_hint: str = "subagent"
 
 
+class JudgeRequest(BaseModel):
+    findings: list[dict]
+    coverage: dict = {}
+    repo_id: str = "_"
+    model_hint: str = "judge"
+
+
 @app.post("/v1/review")
 async def review(req: ReviewRequest) -> ReviewResult:
     repo = req.context.get("repo_id", "_")
@@ -59,6 +66,20 @@ async def review(req: ReviewRequest) -> ReviewResult:
     log.info("review skill=%s repo=%s findings=%d tokens_in=%d",
              req.skill_id, repo, len(result.findings), result.tokens_in)
     return ReviewResult(source_agent=req.skill_id, findings=result.findings,
+                        completed=result.completed,
+                        tokens_in=result.tokens_in, tokens_out=result.tokens_out)
+
+
+@app.post("/v1/judge")
+async def judge(req: JudgeRequest) -> ReviewResult:
+    async with _sem(req.repo_id):
+        result = await app.state.provider.judge(
+            findings=req.findings, coverage=req.coverage,
+            model=route(req.model_hint), max_tokens=settings.gateway_max_tokens,
+            timeout=float(settings.gateway_provider_timeout))
+    log.info("judge repo=%s in=%d out=%d", req.repo_id, len(req.findings),
+             len(result.findings))
+    return ReviewResult(source_agent="judge", findings=result.findings,
                         completed=result.completed,
                         tokens_in=result.tokens_in, tokens_out=result.tokens_out)
 

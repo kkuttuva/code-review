@@ -23,6 +23,9 @@ class GatewayClient(Protocol):
                      context: dict, model_hint: str = "subagent",
                      timeout: float) -> ReviewResult: ...
 
+    async def judge(self, *, findings: list[dict], coverage: dict, repo_id: str,
+                    model_hint: str = "judge", timeout: float) -> ReviewResult: ...
+
 
 class HttpGatewayClient:
     """Talks HTTP to the gateway. Pass an httpx.AsyncClient to reuse a pool;
@@ -38,10 +41,21 @@ class HttpGatewayClient:
                      timeout: float) -> ReviewResult:
         payload = {"skill_id": skill_id, "skill_content": skill_content,
                    "context": context, "model_hint": model_hint}
+        return await self._post("/v1/review", payload, timeout)
+
+    async def judge(self, *, findings: list[dict], coverage: dict, repo_id: str,
+                    model_hint: str = "judge",
+                    timeout: float) -> ReviewResult:
+        payload = {"findings": findings, "coverage": coverage,
+                   "repo_id": repo_id, "model_hint": model_hint}
+        return await self._post("/v1/judge", payload, timeout)
+
+    async def _post(self, path: str, payload: dict,
+                    timeout: float) -> ReviewResult:
         client = self._client or httpx.AsyncClient(base_url=self.base_url)
         owns = self._client is None
         try:
-            resp = await client.post("/v1/review", json=payload, timeout=timeout)
+            resp = await client.post(path, json=payload, timeout=timeout)
             resp.raise_for_status()
             return ReviewResult.model_validate(resp.json())
         finally:

@@ -38,6 +38,24 @@ def test_healthz():
     assert TestClient(gw.app).get("/healthz").status_code == 204
 
 
+_FINDING = {"category": "security", "severity": "major", "description": "d",
+            "suggested_fix": None, "file_path": "src/app.py", "line_start": 2,
+            "line_end": 2, "diff_side": "RIGHT", "issue_class": "secret",
+            "snippet": "x", "confidence": 0.9}
+
+
+def test_judge_endpoint_passthrough_and_coverage():
+    client = TestClient(gw.app)
+    resp = client.post("/v1/judge", json={
+        "findings": [_FINDING], "coverage": {"security": True, "general": False},
+        "repo_id": "org/repo"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["source_agent"] == "judge"
+    assert len(body["findings"]) == 1
+    assert body["completed"] is False              # a skill did not complete
+
+
 @pytest.mark.asyncio
 async def test_mock_provider_no_lines_is_empty():
     res = await MockProvider().review(
@@ -98,6 +116,30 @@ async def test_anthropic_provider_forces_tool_caches_and_parses():
     assert len(res.findings) == 1                                # invalid dropped
     assert isinstance(res.findings[0], Finding)
     assert res.tokens_in == 120 and res.tokens_out == 45
+
+
+@pytest.mark.asyncio
+async def test_anthropic_provider_judge_forces_consolidate_tool():
+    valid = {"category": "security", "severity": "major", "description": "d",
+             "suggested_fix": None, "file_path": "src/app.py", "line_start": 2,
+             "line_end": 2, "diff_side": "RIGHT", "issue_class": "secret",
+             "snippet": "x", "confidence": 0.9}
+    invalid = {**valid, "severity": "nope"}
+    block = types.SimpleNamespace(type="tool_use", name="consolidate_findings",
+                                  input={"findings": [valid, invalid],
+                                         "completed": True})
+    resp = types.SimpleNamespace(
+        content=[block], usage=types.SimpleNamespace(input_tokens=5,
+                                                     output_tokens=2))
+    fake = _FakeClient(resp)
+    res = await AnthropicProvider(client=fake).judge(
+        findings=[valid, invalid], coverage={"security": True},
+        model="claude-opus-4-8", max_tokens=8000, timeout=30.0)
+
+    kw = fake.messages.kwargs
+    assert kw["tool_choice"] == {"type": "tool", "name": "consolidate_findings"}
+    assert all(b["cache_control"] == {"type": "ephemeral"} for b in kw["system"])
+    assert len(res.findings) == 1 and isinstance(res.findings[0], Finding)
 
 
 @pytest.mark.asyncio

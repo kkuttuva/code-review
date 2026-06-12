@@ -47,6 +47,16 @@ def test_illegal_transition_raises():
         build_transition("mr1", "sha1", S.COMPLETED, S.QUEUED)
 
 
+def test_clear_lease_nulls_lease_on_handoff_transition():
+    # consolidating -> persisting hands the row to the commentor with no lease.
+    sql, params = build_transition("mr1", "sha1", S.CONSOLIDATING, S.PERSISTING,
+                                   lease_owner="w-1", clear_lease=True)
+    set_clause = sql.split("WHERE")[0]
+    assert "lease_owner = NULL" in set_clause and "lease_expires = NULL" in set_clause
+    assert "lease_owner = %s" in sql.split("WHERE")[1]   # still guards ownership
+    assert params[-1] == "w-1"
+
+
 def test_lease_renewal_guards_owner_and_active_status():
     sql, params = build_lease_renewal("mr1", "sha1", "w-1", 180)
     assert "lease_expires = now()" in sql

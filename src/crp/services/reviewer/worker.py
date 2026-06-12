@@ -15,6 +15,7 @@ review, posted by the commentor in T10); diff content is never logged (§7).
 import asyncio
 import contextlib
 import datetime as dt
+import json
 import logging
 import os
 import time
@@ -22,10 +23,11 @@ import time
 from crp.blob import get_blobstore
 from crp.config import settings
 from crp.db import tx
+from crp.dedup import mechanical_dedup
 from crp.fingerprint import fingerprint
 from crp.gateway_client import HttpGatewayClient
 from crp.github.client import GitHubClient
-from crp.queue import ack, claim, nack
+from crp.queue import ack, claim, enqueue, nack
 from crp.services.reviewer.context import build_context, filter_to_hunks
 from crp.services.reviewer.skills import db_skills_provider
 from crp.services.reviewer.subagent import run_subagent
@@ -146,6 +148,10 @@ def _process(worker: str, msg: dict, gateway, skills_provider, github,
 
     # 9-11. supersession checkpoint + persist RAW findings, atomically
     _persist(worker, mr_id, sha, repo_id, results, ctx)
+
+    # 12. fan in: mechanical dedup -> judge -> consolidated persist + event (T9)
+    coverage = {r.source_agent: r.completed for r in results}
+    _consolidate(worker, mr_id, sha, repo_id, results, coverage, ctx, gateway)
     log.info("reviewed mr=%s sha=%s skills=%d", mr_id, sha[:8], len(skills))
 
 
@@ -179,6 +185,77 @@ def _persist(worker: str, mr_id: str, sha: str, repo_id: str, results,
             "tokens_out=tokens_out+%s WHERE mr_id=%s AND commit_hash=%s",
             (sum(r.tokens_in for r in results),
              sum(r.tokens_out for r in results), mr_id, sha))
+
+
+# ---- consolidation (judge) stage ---------------------------------------
+def _consolidate(worker: str, mr_id: str, sha: str, repo_id: str, results,
+                 coverage: dict, ctx, gateway) -> None:
+    """Mechanical dedup -> judge -> persist consolidated set + emit the
+    review_completed event, in one supersession-checked transaction (§3.4 step
+    5-6). Raw rows stay in the DB; only the consolidated set is posted."""
+    raw = [f for r in results for f in filter_to_hunks(r.findings, ctx)]
+    deduped = mechanical_dedup(raw)
+
+    # Checkpoint before the judge (invariant 4): still ours and consolidating?
+    with tx() as cur:
+        cur.execute("SELECT status, lease_owner FROM mr_reviews "
+                    "WHERE mr_id=%s AND commit_hash=%s", (mr_id, sha))
+        row = cur.fetchone()
+    if (row is None or row["status"] != S.CONSOLIDATING.value
+            or row["lease_owner"] != worker):
+        raise _Superseded()
+
+    consolidated = asyncio.run(_judge(gateway, deduped, coverage, repo_id, mr_id))
+    _persist_consolidated(worker, mr_id, sha, repo_id, consolidated, coverage)
+
+
+async def _judge(gateway, deduped, coverage, repo_id, mr_id):
+    """One judge call; on failure fall back to the mechanical-dedup set so a
+    flaky judge never drops a whole review (coverage degrades, doesn't crash)."""
+    if not deduped:
+        return []
+    payload = [f.model_dump() for f in deduped]
+    timeout = float(settings.subagent_timeout_seconds)
+    try:
+        res = await asyncio.wait_for(
+            gateway.judge(findings=payload, coverage=coverage, repo_id=repo_id,
+                          timeout=timeout), timeout=timeout)
+        return res.findings
+    except Exception as e:
+        log.warning("judge failed mr=%s (%s); using mechanical dedup",
+                    mr_id, type(e).__name__)
+        return deduped
+
+
+def _persist_consolidated(worker: str, mr_id: str, sha: str, repo_id: str,
+                          findings, coverage: dict) -> None:
+    with tx() as cur:
+        # consolidating -> persisting IS the supersession gate (§5 invariant 4);
+        # clear_lease hands the row off to the commentor with no live lease.
+        sql, prm = build_transition(mr_id, sha, S.CONSOLIDATING, S.PERSISTING,
+                                    lease_owner=worker, clear_lease=True)
+        cur.execute(sql, prm)
+        if cur.rowcount == 0:
+            raise _Superseded()
+        for f in findings:
+            fp = fingerprint(repo_id, f.file_path, f.category, f.issue_class,
+                             f.snippet)
+            cur.execute(
+                """INSERT INTO findings
+                     (mr_id, commit_hash, fingerprint, category, severity,
+                      description, suggested_fix, file_path, line_start,
+                      line_end, diff_side, source_agent, confidence,
+                      is_consolidated)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'judge',%s,TRUE)""",
+                (mr_id, sha, fp, f.category, f.severity, f.description,
+                 f.suggested_fix, f.file_path, f.line_start, f.line_end,
+                 f.diff_side, f.confidence))
+        cur.execute("UPDATE mr_reviews SET coverage=%s, updated_at=now() "
+                    "WHERE mr_id=%s AND commit_hash=%s",
+                    (json.dumps(coverage), mr_id, sha))
+        # FIFO-per-MR doorbell for the commentor (T10).
+        enqueue(cur, "comment", mr_id, "review_completed",
+                {"mr_id": mr_id, "commit_hash": sha, "repo_id": repo_id})
 
 
 # ---- entry points -------------------------------------------------------

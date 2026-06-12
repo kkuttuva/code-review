@@ -11,8 +11,9 @@ from typing import Protocol
 
 from crp.config import settings
 from crp.models import Finding
-from crp.services.gateway.schema import (BASE_SYSTEM, REPORT_REVIEW_TOOL,
-                                         render_context)
+from crp.services.gateway.schema import (BASE_SYSTEM, CONSOLIDATE_TOOL,
+                                         JUDGE_SYSTEM, REPORT_REVIEW_TOOL,
+                                         render_context, render_judge_context)
 
 log = logging.getLogger("crp.gateway")
 
@@ -29,6 +30,9 @@ class Provider(Protocol):
     async def review(self, *, skill_id: str, skill_content: str, context: dict,
                      model: str, max_tokens: int,
                      timeout: float) -> ProviderResult: ...
+
+    async def judge(self, *, findings: list[dict], coverage: dict, model: str,
+                    max_tokens: int, timeout: float) -> ProviderResult: ...
 
 
 class MockProvider:
@@ -48,6 +52,13 @@ class MockProvider:
                     diff_side="RIGHT", issue_class="mock_placeholder",
                     snippet=f"line {line}", confidence=0.3)])
         return ProviderResult(findings=[], completed=True)
+
+    async def judge(self, *, findings, coverage, model, max_tokens,
+                    timeout) -> ProviderResult:
+        # Pass-through consolidation: keep the (already deduped) findings.
+        return ProviderResult(
+            findings=_parse_findings(findings, "judge"),
+            completed=all(coverage.values()) if coverage else True)
 
 
 class AnthropicProvider:
@@ -84,6 +95,29 @@ class AnthropicProvider:
         usage = getattr(resp, "usage", None)
         return ProviderResult(
             findings=findings,
+            completed=bool(data.get("completed", True)),
+            tokens_in=getattr(usage, "input_tokens", 0) or 0,
+            tokens_out=getattr(usage, "output_tokens", 0) or 0,
+        )
+
+    async def judge(self, *, findings, coverage, model, max_tokens,
+                    timeout) -> ProviderResult:
+        system = [{"type": "text", "text": JUDGE_SYSTEM,
+                   "cache_control": {"type": "ephemeral"}}]
+        client = self._client.with_options(timeout=timeout, max_retries=2)
+        resp = await client.messages.create(
+            model=model,
+            max_tokens=max_tokens,
+            system=system,
+            tools=[CONSOLIDATE_TOOL],
+            tool_choice={"type": "tool", "name": "consolidate_findings"},
+            messages=[{"role": "user",
+                       "content": render_judge_context(findings, coverage)}],
+        )
+        data = _tool_input(resp, "consolidate_findings")
+        usage = getattr(resp, "usage", None)
+        return ProviderResult(
+            findings=_parse_findings(data.get("findings", []), "judge"),
             completed=bool(data.get("completed", True)),
             tokens_in=getattr(usage, "input_tokens", 0) or 0,
             tokens_out=getattr(usage, "output_tokens", 0) or 0,

@@ -48,17 +48,25 @@ def allowed(cur: ReviewStatus, nxt: ReviewStatus) -> bool:
 
 def build_transition(mr_id: str, commit: str, expect: ReviewStatus,
                      to: ReviewStatus, lease_owner: str | None = None,
-                     lease_seconds: int | None = None):
-    """Conditional-update SQL for a single transition."""
+                     lease_seconds: int | None = None,
+                     clear_lease: bool = False):
+    """Conditional-update SQL for a single transition.
+
+    clear_lease=True forces lease_owner/expires to NULL even for a non-terminal
+    target — used for the reviewer->commentor hand-off (consolidating ->
+    persisting): the reviewer is done and won't heartbeat, so the row must carry
+    no lease (the comment queue is the doorbell; the reaper's hard-reap is the
+    only safety net) until the commentor re-leases it on persisting -> posting."""
     if not allowed(expect, to):
         raise ValueError(f"illegal transition {expect} -> {to}")
+    clears = to in TERMINAL or to == ReviewStatus.QUEUED or clear_lease
     sets = ["status = %s", "updated_at = now()"]
     params: list = [to.value]
-    if lease_seconds is not None:
+    if lease_seconds is not None and not clears:
         sets.append("lease_owner = %s")
         sets.append("lease_expires = now() + make_interval(secs => %s)")
         params += [lease_owner, lease_seconds]
-    if to in TERMINAL or to == ReviewStatus.QUEUED:
+    if clears:
         sets.append("lease_owner = NULL")
         sets.append("lease_expires = NULL")
     where = ["mr_id = %s", "commit_hash = %s", "status = %s"]
