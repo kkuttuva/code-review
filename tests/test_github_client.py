@@ -109,3 +109,11 @@ def test_marker_scan_recovers_landed_review(mock_gh):
     # Different sha is not recovered.
     assert mock_gh.find_review_by_marker("octo/repo", 7,
                                          "octo/repo#7", "other") is None
+
+
+def test_issue_comment_create_and_edit_in_place(mock_gh):
+    created = mock_gh.create_issue_comment("octo/repo", 7, "summary v1")
+    cid = created["id"]
+    assert created["body"] == "summary v1"
+    edited = mock_gh.update_issue_comment("octo/repo", cid, "summary v2")
+    assert edited["id"] == cid and edited["body"] == "summary v2"  # same comment

@@ -23,6 +23,6 @@ def clean_tables():
         return
     from crp.db import tx
     with tx() as cur:
-        cur.execute("TRUNCATE outbox, mr_reviews, findings, dlq, skills "
-                    "RESTART IDENTITY")
+        cur.execute("TRUNCATE outbox, mr_reviews, findings, dlq, skills, "
+                    "mr_summaries RESTART IDENTITY")
     yield

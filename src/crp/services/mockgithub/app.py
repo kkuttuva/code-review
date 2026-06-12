@@ -19,6 +19,9 @@ app = FastAPI(title="CRP Mock GitHub")
 # In-memory state: reviews keyed by (repo_id, number); monotonic review ids.
 _reviews: dict[tuple[str, int], list[dict]] = {}
 _review_ids = itertools.count(1)
+# Issue (PR-level) comments by id — the sticky summary lives here.
+_issue_comments: dict[str, dict] = {}
+_comment_ids = itertools.count(1)
 
 _CANNED_DIFF = """\
 diff --git a/app/main.py b/app/main.py
@@ -39,6 +42,10 @@ class ReviewIn(BaseModel):
     body: str
     event: str = "COMMENT"
     comments: list[dict] = []
+
+
+class CommentIn(BaseModel):
+    body: str
 
 
 @app.post("/app/installations/{installation_id}/access_tokens")
@@ -78,10 +85,28 @@ def list_reviews(owner: str, repo: str, number: int):
     return _reviews.get((f"{owner}/{repo}", number), [])
 
 
+@app.post("/repos/{owner}/{repo}/issues/{number}/comments", status_code=201)
+def create_issue_comment(owner: str, repo: str, number: int, body: CommentIn):
+    cid = str(next(_comment_ids))
+    record = {"id": cid, "body": body.body, "issue": number}
+    _issue_comments[cid] = record
+    return record
+
+
+@app.patch("/repos/{owner}/{repo}/issues/comments/{comment_id}")
+def update_issue_comment(owner: str, repo: str, comment_id: str,
+                         body: CommentIn):
+    record = _issue_comments.get(comment_id, {"id": comment_id})
+    record["body"] = body.body
+    _issue_comments[comment_id] = record
+    return record
+
+
 @app.post("/__reset")
 def reset():
     """Test hook: clear in-memory state."""
     _reviews.clear()
+    _issue_comments.clear()
     return {"ok": True}
 
 

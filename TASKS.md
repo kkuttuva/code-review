@@ -22,7 +22,7 @@ arrive in Drop 3 behind the same `Queue` interface.
 - [x] T7  LLM gateway service: provider interface, Anthropic impl (structured output via tool use), model routing config, per-repo concurrency caps, retry-inside-deadline. Mock provider for dev. (Check current API docs at https://docs.claude.com/en/docs_site_map.md when implementing.)
 - [x] T8  Skills: registry tables + loader, 2 seed skills (security, general), user-skill validation (size, no system-addressing content)
 - [x] T9  Mechanical dedup + judge/consolidator stage (coverage-aware), raw findings retained
-- [ ] T10 Commentor worker: FIFO-per-MR consumption, fingerprint reconciliation (carry-forward / conservative auto-resolve / new), sticky summary edit-in-place, anchor validation, comment caps
+- [x] T10 Commentor worker: FIFO-per-MR consumption, fingerprint reconciliation (carry-forward / conservative auto-resolve / new), sticky summary edit-in-place, anchor validation, comment caps
 - [ ] T11 Reaper: lease expiry requeue, attempts→DLQ table, hard 10-min reap, alert log
 - [ ] T12 Feedback capture endpoint (thread resolved / reactions / replies) → finding_feedback
 - [ ] T13 E2E test: docker-compose Postgres + mock GitHub + mock LLM; submit MR → comments posted; supersession race test

@@ -49,14 +49,18 @@ def allowed(cur: ReviewStatus, nxt: ReviewStatus) -> bool:
 def build_transition(mr_id: str, commit: str, expect: ReviewStatus,
                      to: ReviewStatus, lease_owner: str | None = None,
                      lease_seconds: int | None = None,
-                     clear_lease: bool = False):
+                     clear_lease: bool = False, claim_unleased: bool = False):
     """Conditional-update SQL for a single transition.
 
     clear_lease=True forces lease_owner/expires to NULL even for a non-terminal
     target — used for the reviewer->commentor hand-off (consolidating ->
     persisting): the reviewer is done and won't heartbeat, so the row must carry
     no lease (the comment queue is the doorbell; the reaper's hard-reap is the
-    only safety net) until the commentor re-leases it on persisting -> posting."""
+    only safety net) until the commentor re-leases it on persisting -> posting.
+
+    claim_unleased=True claims that handed-off (unleased) active row: the WHERE
+    guards `lease_owner IS NULL` instead of `lease_owner = me`, while a fresh
+    lease is still set. Used for persisting -> posting by the commentor."""
     if not allowed(expect, to):
         raise ValueError(f"illegal transition {expect} -> {to}")
     clears = to in TERMINAL or to == ReviewStatus.QUEUED or clear_lease
@@ -71,7 +75,9 @@ def build_transition(mr_id: str, commit: str, expect: ReviewStatus,
         sets.append("lease_expires = NULL")
     where = ["mr_id = %s", "commit_hash = %s", "status = %s"]
     params += [mr_id, commit, expect.value]
-    if expect in ACTIVE and lease_owner is not None:
+    if claim_unleased and expect in ACTIVE:
+        where.append("lease_owner IS NULL")
+    elif expect in ACTIVE and lease_owner is not None:
         where.append("lease_owner = %s")
         params.append(lease_owner)
     sql = f"UPDATE mr_reviews SET {', '.join(sets)} WHERE {' AND '.join(where)}"

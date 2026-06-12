@@ -57,6 +57,18 @@ def test_clear_lease_nulls_lease_on_handoff_transition():
     assert params[-1] == "w-1"
 
 
+def test_claim_unleased_guards_null_lease_and_sets_fresh_lease():
+    # commentor claims the handed-off (unleased) persisting row.
+    sql, params = build_transition("mr1", "sha1", S.PERSISTING, S.POSTING,
+                                   lease_owner="c-1", lease_seconds=180,
+                                   claim_unleased=True)
+    set_clause, where = sql.split("WHERE")
+    assert "lease_owner IS NULL" in where           # row must be unclaimed
+    assert "lease_owner = %s" not in where          # not owner-guarded
+    assert "lease_owner = %s" in set_clause         # but a fresh lease is set
+    assert "c-1" in params
+
+
 def test_lease_renewal_guards_owner_and_active_status():
     sql, params = build_lease_renewal("mr1", "sha1", "w-1", 180)
     assert "lease_expires = now()" in sql

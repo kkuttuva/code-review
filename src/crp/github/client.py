@@ -140,6 +140,29 @@ class GitHubClient:
                 return review
         return None
 
+    # ---- sticky summary: a single PR-level (issue) comment, edited in place --
+    def create_issue_comment(self, repo_id: str, number: int,
+                             body: str) -> dict:
+        """Create the sticky summary comment (§3.7). PR-scoped write."""
+        resp = self._http.post(
+            f"/repos/{repo_id}/issues/{number}/comments",
+            headers=self._auth_headers("application/vnd.github+json"),
+            json={"body": body},
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    def update_issue_comment(self, repo_id: str, comment_id: str,
+                             body: str) -> dict:
+        """Edit the sticky summary in place (one comment per MR, §3.7)."""
+        resp = self._http.patch(
+            f"/repos/{repo_id}/issues/comments/{comment_id}",
+            headers=self._auth_headers("application/vnd.github+json"),
+            json={"body": body},
+        )
+        resp.raise_for_status()
+        return resp.json()
+
     def close(self):
         if self._http is not None:
             self._http.close()
