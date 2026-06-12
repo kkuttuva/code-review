@@ -8,6 +8,7 @@ aborts the fan-out and the judge (T9) still learns which agents actually ran.
 import asyncio
 import logging
 
+from crp import obs
 from crp.gateway_client import GatewayClient
 from crp.models import ReviewResult
 from crp.services.reviewer.context import ReviewContext
@@ -27,6 +28,7 @@ async def run_subagent(gateway: GatewayClient, skill: Skill, ctx: ReviewContext,
     except asyncio.CancelledError:
         raise                                   # honor deadline/heartbeat cancel
     except Exception as e:                       # timeout or gateway failure
+        obs.incr("subagent_coverage_gaps")
         log.warning("subagent skill=%s coverage gap: %s",
                     skill.skill_id, type(e).__name__)
         return ReviewResult(source_agent=skill.skill_id, findings=[],

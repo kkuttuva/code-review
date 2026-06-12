@@ -20,9 +20,10 @@ import json
 import logging
 import time
 
+from crp import obs
 from crp.config import settings
 from crp.db import tx
-from crp.queue import enqueue
+from crp.queue import enqueue, queue_age_seconds
 from crp.states import ACTIVE, TERMINAL
 
 log = logging.getLogger("crp.reaper")
@@ -97,11 +98,21 @@ def reap_once() -> dict:
             _to_dlq(cur, row, "hard_reap")
             hard += 1
 
+    obs.incr("reaper_requeued", requeued)
+    obs.incr("reaper_dlq", dlq)
+    obs.incr("reaper_hard_reaped", hard)
     return {"requeued": requeued, "dlq": dlq, "hard_reaped": hard}
 
 
+def _log_queue_age() -> None:
+    """SLO probe (design doc §8): age of the oldest undelivered message."""
+    for topic in ("review", "comment"):
+        log.info("queue_age topic=%s seconds=%.1f", topic,
+                 queue_age_seconds(topic))
+
+
 def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    obs.setup_logging()
     log.info("reaper up (lease=%ss hard=%ss max_attempts=%d)",
              settings.lease_seconds, settings.hard_reap_seconds,
              settings.max_attempts)
@@ -110,6 +121,7 @@ def main() -> None:
             counts = reap_once()
             if any(counts.values()):
                 log.info("reaped %s", counts)
+            _log_queue_age()
         except Exception:
             log.exception("reap_once crashed")
         time.sleep(10.0)

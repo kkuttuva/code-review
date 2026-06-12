@@ -11,7 +11,7 @@ import logging
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from crp import feedback
+from crp import feedback, obs
 from crp.config import settings
 from crp.db import tx
 from crp.feedback import record_feedback
@@ -20,6 +20,7 @@ from crp.queue import enqueue
 from crp.states import ReviewStatus as S
 
 log = logging.getLogger("crp.subscription")
+obs.setup_logging()
 app = FastAPI(title="CRP MR Subscription")
 
 
@@ -64,6 +65,9 @@ def register_mr(sub: MRSubmission) -> dict:
                     payload={"mr_id": sub.mr_id, "commit_hash": sub.commit_hash,
                              "repo_id": sub.repo_id},
                     delay_seconds=settings.debounce_seconds)
+    if inserted:
+        obs.incr("mrs_registered")
+    obs.incr("mrs_superseded", superseded)
     log.info("registered mr=%s sha=%s new=%s superseded=%d",
              sub.mr_id, sub.commit_hash[:8], inserted, superseded)
     return {"registered": inserted, "superseded_versions": superseded}
@@ -137,6 +141,11 @@ def submit_feedback(fb: FeedbackIn):
     except ValueError as e:
         raise HTTPException(400, str(e))
     return {"recorded": recorded}
+
+
+@app.get("/metrics")
+def metrics():
+    return Response(obs.render_prometheus(), media_type="text/plain")
 
 
 @app.get("/healthz")

@@ -14,6 +14,7 @@ import logging
 import os
 import time
 
+from crp import obs
 from crp.blob import get_blobstore
 from crp.config import settings
 from crp.db import tx
@@ -132,6 +133,9 @@ def _process(worker: str, msg: dict, github, blobs) -> None:
 
     # 8. record per-finding outcome + posting -> completed (one tx).
     _finalize(worker, mr_id, sha, current, rec, to_post, demoted, review_id)
+    obs.incr("reviews_posted")
+    obs.incr("line_comments_posted", len(to_post))
+    obs.incr("findings_resolved", rec.counts["resolved"])
     log.info("commented mr=%s sha=%s new=%d carried=%d resolved=%d posted=%d",
              mr_id, sha[:8], rec.counts["new"], rec.counts["carried_forward"],
              rec.counts["resolved"], len(to_post))
@@ -201,7 +205,7 @@ def run_once(worker: str, *, github=None, blobs=None) -> bool:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    obs.setup_logging()
     worker = f"commentor-{os.getpid()}"
     log.info("commentor worker up id=%s", worker)
     while True:

@@ -20,6 +20,7 @@ import logging
 import os
 import time
 
+from crp import obs
 from crp.blob import get_blobstore
 from crp.config import settings
 from crp.db import tx
@@ -152,6 +153,7 @@ def _process(worker: str, msg: dict, gateway, skills_provider, github,
     # 12. fan in: mechanical dedup -> judge -> consolidated persist + event (T9)
     coverage = {r.source_agent: r.completed for r in results}
     _consolidate(worker, mr_id, sha, repo_id, results, coverage, ctx, gateway)
+    obs.incr("reviews_reviewed")
     log.info("reviewed mr=%s sha=%s skills=%d", mr_id, sha[:8], len(skills))
 
 
@@ -279,7 +281,7 @@ def run_once(worker: str, *, gateway=None, skills_provider=db_skills_provider,
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    obs.setup_logging()
     worker = f"reviewer-{os.getpid()}"
     log.info("reviewer worker up id=%s", worker)
     while True:

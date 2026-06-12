@@ -13,11 +13,13 @@ import logging
 from fastapi import FastAPI, Response
 from pydantic import BaseModel
 
+from crp import obs
 from crp.config import settings
 from crp.models import ReviewResult
 from crp.services.gateway.provider import build_provider
 
 log = logging.getLogger("crp.gateway")
+obs.setup_logging()
 app = FastAPI(title="CRP LLM Gateway")
 app.state.provider = build_provider()
 
@@ -56,6 +58,7 @@ class JudgeRequest(BaseModel):
 
 @app.post("/v1/review")
 async def review(req: ReviewRequest) -> ReviewResult:
+    obs.incr("gateway_review_calls")
     repo = req.context.get("repo_id", "_")
     async with _sem(repo):
         result = await app.state.provider.review(
@@ -72,6 +75,7 @@ async def review(req: ReviewRequest) -> ReviewResult:
 
 @app.post("/v1/judge")
 async def judge(req: JudgeRequest) -> ReviewResult:
+    obs.incr("gateway_judge_calls")
     async with _sem(req.repo_id):
         result = await app.state.provider.judge(
             findings=req.findings, coverage=req.coverage,
@@ -82,6 +86,11 @@ async def judge(req: JudgeRequest) -> ReviewResult:
     return ReviewResult(source_agent="judge", findings=result.findings,
                         completed=result.completed,
                         tokens_in=result.tokens_in, tokens_out=result.tokens_out)
+
+
+@app.get("/metrics")
+def metrics():
+    return Response(obs.render_prometheus(), media_type="text/plain")
 
 
 @app.get("/healthz")

@@ -26,7 +26,7 @@ arrive in Drop 3 behind the same `Queue` interface.
 - [x] T11 Reaper: lease expiry requeue, attempts→DLQ table, hard 10-min reap, alert log
 - [x] T12 Feedback capture endpoint (thread resolved / reactions / replies) → finding_feedback
 - [x] T13 E2E test: docker-compose Postgres + mock GitHub + mock LLM; submit MR → comments posted; supersession race test
-- [ ] T14 Drop-1 hardening pass: structured logging (no diff content in logs), metrics counters, runbook in README
+- [x] T14 Drop-1 hardening pass: structured logging (no diff content in logs), metrics counters, runbook in README
 
 ## Drop 2 — Containerize + Kubernetes (local kind/minikube)
 
