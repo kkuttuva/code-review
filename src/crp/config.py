@@ -15,6 +15,14 @@ class Settings(BaseSettings):
     github_app_installation_id: str = "dev-installation-id"
     github_app_private_key_path: str = "./secrets/github-app.pem"  # secret (§7)
     gateway_url: str = "http://localhost:8002"
+    # Gateway routing/caps (non-secret). The provider API key is NEVER here —
+    # the Anthropic SDK reads ANTHROPIC_API_KEY from the gateway's env (§7).
+    gateway_provider: str = "mock"               # "mock" (dev) | "anthropic"
+    gateway_subagent_model: str = "claude-opus-4-8"
+    gateway_judge_model: str = "claude-opus-4-8"
+    gateway_per_repo_concurrency: int = 4
+    gateway_max_tokens: int = 8000
+    gateway_provider_timeout: int = 100          # per-call deadline (s)
     debounce_seconds: int = 20
     lease_seconds: int = 180
     max_attempts: int = 3
