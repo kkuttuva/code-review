@@ -9,9 +9,12 @@ import hmac
 import logging
 
 from fastapi import FastAPI, Header, HTTPException, Request, Response
+from pydantic import BaseModel
 
+from crp import feedback
 from crp.config import settings
 from crp.db import tx
+from crp.feedback import record_feedback
 from crp.models import MRSubmission
 from crp.queue import enqueue
 from crp.states import ReviewStatus as S
@@ -84,6 +87,12 @@ async def github_webhook(request: Request,
     body = await request.body()
     if not verify_signature(body, x_hub_signature_256):
         raise HTTPException(401, "bad signature")
+    if x_github_event in ("pull_request_review_thread",
+                          "pull_request_review_comment"):
+        fb = feedback.from_webhook(x_github_event, await request.json())
+        if fb is None:
+            return {"ignored": x_github_event}
+        return {"feedback_recorded": record_feedback(**fb)}
     if x_github_event != "pull_request":
         return {"ignored": x_github_event}
     evt = await request.json()
@@ -107,6 +116,27 @@ async def github_webhook(request: Request,
 def submit_mr(sub: MRSubmission):
     """Direct API per requirements: URL, create time, author (+ repo/sha)."""
     return register_mr(sub)
+
+
+class FeedbackIn(BaseModel):
+    event: str                                    # see crp.feedback.FEEDBACK_EVENTS
+    actor: str | None = None
+    fingerprint: str | None = None
+    mr_id: str | None = None
+    comment_id: str | None = None                 # bot comment to resolve from
+
+
+@app.post("/v1/feedback", status_code=202)
+def submit_feedback(fb: FeedbackIn):
+    """Direct feedback ingestion (reactions, classified replies) — the path
+    GitHub can't deliver as a webhook. Writes finding_feedback (§6)."""
+    try:
+        recorded = record_feedback(event=fb.event, actor=fb.actor,
+                                   fingerprint=fb.fingerprint, mr_id=fb.mr_id,
+                                   comment_id=fb.comment_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"recorded": recorded}
 
 
 @app.get("/healthz")
