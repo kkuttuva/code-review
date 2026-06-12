@@ -14,7 +14,7 @@ def pool() -> ConnectionPool:
     global _pool
     if _pool is None:
         _pool = ConnectionPool(settings.database_url, min_size=1, max_size=10,
-                               kwargs={"autocommit": False})
+                               kwargs={"autocommit": False}, open=True)
     return _pool
 
 

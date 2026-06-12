@@ -1,4 +1,4 @@
-PY=python3
+PY=$(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 export PYTHONPATH := src
 
 db-up:            ## start local Postgres
@@ -8,9 +8,9 @@ migrate:          ## apply SQL migrations
 test:
 	$(PY) -m pytest -q
 run-subscription: ## :8001 webhook + direct API
-	uvicorn crp.services.subscription.app:app --port 8001 --reload
+	$(PY) -m uvicorn crp.services.subscription.app:app --port 8001 --reload
 run-gateway:      ## :8002 LLM gateway (T7)
-	uvicorn crp.services.gateway.app:app --port 8002 --reload
+	$(PY) -m uvicorn crp.services.gateway.app:app --port 8002 --reload
 run-reviewer:     ## reviewer worker loop (T6)
 	$(PY) -m crp.services.reviewer.worker
 run-commentor:    ## commentor worker loop (T10)
